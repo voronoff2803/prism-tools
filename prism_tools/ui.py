@@ -516,6 +516,22 @@ class PRISM_OT_remove_softbox(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class PRISM_OT_leave_out(bpy.types.Operator):
+    bl_idname = "prism.leave_out"
+    bl_label = "Leave out"
+    bl_description = "What was imported and has no place in the scene is then not exported"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    what: bpy.props.EnumProperty(items=[('LOOK', "Look", ""), ('SEGMENT', "Segment", "")])
+
+    def execute(self, context):
+        if self.what == 'LOOK':
+            context.scene.prism.look_rest = ""
+        else:
+            context.collection.prism.segment_rest = ""
+        return {'FINISHED'}
+
+
 class PRISM_OT_add_camera_lamp(bpy.types.Operator):
     bl_idname = "prism.add_camera_lamp"
     bl_label = "Add lamp"
@@ -652,11 +668,11 @@ class PRISM_PT_scene(bpy.types.Panel):
                              ("Shadow", ("shadow_radius", "shadow_softness")),
                              ("Ambient", ("ambient_sky", "ambient_ground", "ground_shade", "ao_strength", "ao_radius")),
                              ("Image", ("exposure", "grade", "vignette", "specular_filter", "bloom_intensity", "bloom_threshold", "near_blur_on")),
-                             ("Air", ("shafts", "shaft_density", "shaft_falloff", "shaft_noise", "lamp_halo")),
+                             ("Air", ("shafts", "shaft_density", "shaft_falloff", "shaft_noise", "shaft_local", "shaft_center", "shaft_radii", "shaft_outside", "lamp_halo")),
                              ("Sun", ("tinted_sun", "tint_in", "gobo", "gobo_strength", "gobo_scale", "gobo_drift", "gobo_layer")),
                              ("Matte light", ("matte_reflection", "colour_bounce")),
                              ("View", ("far", "draw_distance", "glow")),
-                             ("Reflections", ("trace_scale", "rough_steps", "max_distance", "sparse_blur")),
+                             ("Reflections", ("trace_scale", "rough_steps", "max_distance")),
                              ("Glass", ("glass_dispersion", "glass_noise")),
                              ("Tools", ("live_port", "live_settle"))):
             box = layout.box()
@@ -665,7 +681,14 @@ class PRISM_PT_scene(bpy.types.Panel):
                 # A switch hides what it switches off.
                 if (n.startswith("shaft_") and not p.shafts) or (n == "tint_in" and not p.tinted_sun):
                     continue
+                if n in ("shaft_center", "shaft_radii", "shaft_outside") and not p.shaft_local:
+                    continue
                 box.prop(p, n)
+        more = exporter.look_rest_names(context.scene)
+        if more:
+            box = layout.box()
+            box.label(text="Also from the imported look: " + ", ".join(more))
+            box.operator("prism.leave_out", icon='X').what = 'LOOK'
         box = layout.box()
         box.label(text="Lamps that keep their distance from the camera: light fading towards it")
         for i, l in enumerate(p.camera_lamps):
@@ -830,10 +853,14 @@ class PRISM_PT_collection(bpy.types.Panel):
             layout.prop(p, "in_room")
             layout.prop(p, "repeat")
             layout.prop(p, "warn_beyond")
+            if p.segment_rest:
+                box = layout.box()
+                box.label(text=f"Also from the imported file: {len(p.segment_rest.splitlines())} decals and the like")
+                box.operator("prism.leave_out", icon='X').what = 'SEGMENT'
 
 
 CLASSES = (PRISM_OT_validate, PRISM_OT_export, PRISM_OT_live, PRISM_OT_browser, PRISM_OT_play, PRISM_OT_back_to_edit, PRISM_OT_layout,
-           PRISM_OT_new_segment, PRISM_OT_import_segment, PRISM_OT_import_look, PRISM_OT_add_softbox, PRISM_OT_remove_softbox, PRISM_OT_add_camera_lamp, PRISM_OT_remove_camera_lamp,
+           PRISM_OT_new_segment, PRISM_OT_import_segment, PRISM_OT_import_look, PRISM_OT_add_softbox, PRISM_OT_remove_softbox, PRISM_OT_leave_out, PRISM_OT_add_camera_lamp, PRISM_OT_remove_camera_lamp,
            PRISM_OT_add_param, PRISM_OT_remove_param, PRISM_OT_build_obstacle, PRISM_OT_add_joint, PRISM_OT_start_room, PRISM_OT_add_box, PRISM_OT_add_obstacle, PRISM_OT_add_powerup,
            PRISM_OT_fill_params, PRISM_MT_main, PRISM_PT_level, PRISM_PT_rules, PRISM_PT_problems, PRISM_PT_object_side, PRISM_PT_scene, PRISM_PT_material,
            PRISM_PT_object, PRISM_PT_collection)

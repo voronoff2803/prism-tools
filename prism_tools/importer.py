@@ -3,12 +3,13 @@ import json
 import math
 import os
 import xml.etree.ElementTree as ET
+from xml.sax.saxutils import quoteattr
 
 import bpy
 from mathutils import Vector
 
 from . import mapping as M
-from .exporter import ROOT_COLLECTION
+from .exporter import ROOT_COLLECTION, look_rest
 
 ROLE_COLORS = {"floor": (0.5, 0.58, 0.74), "wall": (0.93, 0.95, 0.98), "ceiling": (0.93, 0.95, 0.98), "step": (0.02, 0.2, 0.9), "frame": (0.93, 0.95, 0.98)}
 ROLE_ROUGHNESS = {"floor": 0.14, "wall": 0.6, "ceiling": 0.7, "step": 0.32, "frame": 0.4}
@@ -115,6 +116,7 @@ def import_segment(scene, name, path, game_data):
     collection.prism.is_segment = True
     collection.prism.length = _vec(head.get("size"), (12, 10, 16))[2]
     order = 0
+    rest = []
     for node in root:
         a = merged(node.attrib)
         pos = _vec(a.get("pos"))
@@ -147,9 +149,11 @@ def import_segment(scene, name, path, game_data):
                     if f"param{i}" in a:
                         o.prism.params.add().value = a[f"param{i}"]
         else:
+            rest.append(f"\t<{node.tag} " + " ".join(f"{k}={quoteattr(v)}" for k, v in a.items() if k != "template") + "/>")
             continue
         o.prism.order = order
         order += 1
+    collection.prism.segment_rest = "\n".join(rest)
     return collection
 
 
@@ -161,6 +165,15 @@ def _assign(obj, mat):
     obj.material_slots[0].material = mat
 
 
+def take(p, values, names):
+    """Settings of the scene (its property: its name in `values`), those not said as the add-on starts."""
+    for prop, name in names.items():
+        if name in values:
+            setattr(p, prop, values[name])
+        else:
+            p.property_unset(prop)
+
+
 def import_look(scene, path):
     """`path`: the look's file, or its bytes."""
     if isinstance(path, (bytes, bytearray)):
@@ -169,6 +182,7 @@ def import_look(scene, path):
         with open(path, encoding="utf-8") as f:
             d = json.load(f)
     p = scene.prism
+    p.look_rest = json.dumps(look_rest(d), sort_keys=True)
     fog, sun, ambient, image = d["fog"], d["sun"], d["ambient"], d["image"]
     p.fog_start, p.fog_distance, p.fog_lower, p.fog_upper = fog["start"], fog["distance"], fog["lower"], fog["upper"]
     p.height_density, p.height_falloff, p.height_color = fog["heightDensity"], fog["heightFalloff"], fog["heightColor"]
@@ -179,12 +193,24 @@ def import_look(scene, path):
     p.glass_dispersion, p.glass_noise = d["glass"]["dispersion"], d["glass"]["noise"]
     p.bloom_intensity, p.bloom_threshold = d["bloom"]["intensity"], d["bloom"]["threshold"]
     r = d["reflections"]
-    p.trace_scale, p.rough_steps, p.max_distance, p.sparse_blur = str(r["traceScale"]), r["roughSteps"], r["maxDistance"], r["sparseBlur"]
+    p.trace_scale, p.rough_steps, p.max_distance = str(r["traceScale"]), r["roughSteps"], r["maxDistance"]
     view = d.get("view", {})
     p.glow = d.get("glow", (1, 1, 1, 0.2))
     p.far, p.draw_distance = view.get("far", 100), view.get("drawDistance", 40)
     glow = fog.get("glow", [0, 0, 0, 0])
     p.fog_glow, p.fog_glow_tightness = glow[:3], glow[3]
+    effects = d.get("effects", {})
+    p.near_blur_on = "nearBlur" not in effects
+    p.tinted_sun, p.tint_in = effects.get("tintedSun", False), 'RAYS' if effects.get("tintedSunAir") else 'ALL'
+    p.matte_reflection, p.colour_bounce = effects.get("matte", (0, 0))
+    p.lamp_halo = effects.get("halo", 0)
+    take(p, effects.get("gobo", {}), {"gobo": "kind", "gobo_strength": "strength", "gobo_scale": "scale", "gobo_drift": "drift", "gobo_layer": "layer"})
+    shafts = effects.get("shafts", {})
+    region = shafts.get("region", {})
+    p.shafts, p.shaft_local = "shafts" in effects, "region" in shafts
+    take(p, shafts, {"shaft_density": "density", "shaft_falloff": "falloff", "shaft_base": "base", "shaft_reach": "reach", "shaft_anisotropy": "anisotropy",
+                     "shaft_ambient": "ambient", "shaft_ambient_share": "ambientShare", "shaft_noise": "noise", "shaft_noise_scale": "noiseScale"})
+    take(p, region, {"shaft_center": "center", "shaft_radii": "radii", "shaft_outside": "outsideDensity"})
     p.camera_lamps.clear()
     for lamp in d.get("cameraLamps", []):
         l = p.camera_lamps.add()

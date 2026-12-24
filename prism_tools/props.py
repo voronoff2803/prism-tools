@@ -35,8 +35,9 @@ class PrismScene(bpy.types.PropertyGroup):
 
     fog_start: FloatProperty(name="Start", default=16, min=0, unit='LENGTH')
     fog_distance: FloatProperty(name="Distance", default=22, min=0.01, unit='LENGTH')
-    fog_lower: FloatVectorProperty(name="Below", subtype='COLOR_GAMMA', size=3, default=(0.98, 0.98, 0.99), min=0, soft_max=1)
-    fog_upper: FloatVectorProperty(name="Above", subtype='COLOR_GAMMA', size=3, default=(1, 1, 1), min=0, soft_max=1)
+    # The ends of the original levels' gradients run past 1 and below 0.
+    fog_lower: FloatVectorProperty(name="Below", subtype='COLOR_GAMMA', size=3, default=(0.98, 0.98, 0.99), min=-1, soft_min=0, soft_max=1)
+    fog_upper: FloatVectorProperty(name="Above", subtype='COLOR_GAMMA', size=3, default=(1, 1, 1), min=-1, soft_min=0, soft_max=1)
     height_density: FloatProperty(name="Height density", default=0, min=0)
     height_falloff: FloatProperty(name="Height falloff", default=1.2, min=0)
     height_color: FloatVectorProperty(name="Height colour", subtype='COLOR_GAMMA', size=3, default=(0.98, 0.98, 0.99), min=0, soft_max=1)
@@ -71,10 +72,10 @@ class PrismScene(bpy.types.PropertyGroup):
     trace_scale: EnumProperty(name="Rays", items=[("1", "Every pixel", ""), ("2", "Per 2x2", ""), ("4", "Per 4x4", "")], default="2")
     rough_steps: FloatProperty(name="Rough steps", default=0.5, min=0, max=1)
     max_distance: FloatProperty(name="Reflection distance", default=40, min=0, unit='LENGTH')
-    sparse_blur: FloatProperty(name="Sparse blur", default=1, min=0)
 
     glow: FloatVectorProperty(name="Target glow", subtype='COLOR_GAMMA', size=4, default=(1, 1, 1, 0.2), min=0, max=1)
     far: FloatProperty(name="Far", default=100, min=1, unit='LENGTH', description="How far the camera sees")
+    look_rest: StringProperty(name="Also", options={'HIDDEN'}, description="What the imported look says beyond these settings (exporter.look_rest), as JSON")
     draw_distance: FloatProperty(name="Draw distance", default=40, min=1, unit='LENGTH', description="How far ahead segments are there")
 
     near_blur_on: BoolProperty(name="Near blur", default=True, description="What is near the camera softens")
@@ -95,6 +96,12 @@ class PrismScene(bpy.types.PropertyGroup):
     shaft_density: FloatProperty(name="Strength", default=0.03, min=0.001, soft_max=0.3, description="How thick the air is")
     shaft_falloff: FloatProperty(name="Thins with height", default=0.2, min=0)
     shaft_base: FloatProperty(name="Base height", default=0)
+    shaft_local: BoolProperty(name="Local shaft region", default=False)
+    shaft_center: FloatVectorProperty(name="Centre (game XYZ)", size=3, subtype='XYZ',
+                                      description="Metres from the room origin, Y up and negative Z ahead")
+    shaft_radii: FloatVectorProperty(name="Radii (game XYZ)", size=3, default=(3, 3, 4), min=0.01, subtype='XYZ')
+    shaft_outside: FloatProperty(name="Density outside", default=0.09, min=0, max=1,
+                                 description="Fraction of the shaft density beyond the ellipsoid")
     shaft_reach: FloatProperty(name="Reach", default=30, min=1, unit='LENGTH')
     shaft_anisotropy: FloatProperty(name="Towards the sun", default=0.6, min=-0.9, max=0.9)
     shaft_ambient: FloatVectorProperty(name="Air colour", size=3, default=(0.5, 0.55, 0.65), min=0, soft_max=2, subtype='XYZ')
@@ -225,6 +232,7 @@ class PrismCollection(bpy.types.PropertyGroup):
     in_room: BoolProperty(name="In the room", default=True, description="Part of the generated room, in order of name")
     warn_beyond: BoolProperty(name="Stay within the length", default=True, description="Off for what deliberately reaches far beyond: a backdrop")
     repeat: IntProperty(name="Repeat", default=1, min=1, description="Times in a row in the generated room")
+    segment_rest: StringProperty(name="Also", options={'HIDDEN'}, description="Lines of the imported segment's file that have no object here: decals, water")
 
 
 CLASSES = (PrismSoftbox, PrismCameraLamp, PrismScene, PrismMaterial, PrismParam, PrismObject, PrismCollection)

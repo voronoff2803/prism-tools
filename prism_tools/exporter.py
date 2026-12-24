@@ -170,6 +170,8 @@ def segment_xml(collection, visual_file):
     head = [("size", size)]
     if meshes:
         head.append(("visual", visual_file))
+    # What an import had no object for, as it was.
+    lines += collection.prism.segment_rest.splitlines()
     text = f"<segment {_attrs(head)}>\n" + "\n".join(lines) + ("\n" if lines else "") + "</segment>\n"
     return text, meshes
 
@@ -345,15 +347,43 @@ def used_materials():
     return sorted((m for m in bpy.data.materials if m.users > 0 and not m.is_grease_pencil), key=lambda m: m.name)
 
 
+# The settings of a look that have a place in the scene, by section ("": the look itself). The original levels' looks say more (tiles, decals,
+# light maps, the tone curve): an import keeps that as it is, and it is written back.
+LOOK_SETTINGS = {
+    "": {"surfaces", "fog", "sun", "ambient", "image", "glass", "softboxes", "bloom", "reflections", "view", "effects", "cameraLamps", "glow"},
+    "fog": {"start", "distance", "lower", "upper", "heightDensity", "heightFalloff", "heightColor", "glow"},
+    "sun": {"direction", "color", "intensity", "shadowRadius", "shadowSoftness"},
+    "ambient": {"sky", "ground", "groundShade", "aoStrength", "aoRadius"},
+    "image": {"exposure", "grade", "vignette", "specularFilter"},
+    "glass": {"dispersion", "noise"},
+    "bloom": {"intensity", "threshold"},
+    "reflections": {"traceScale", "roughSteps", "maxDistance", "sparseBlur"},
+    "view": {"far", "drawDistance"},
+}
+
+
+def look_rest(look):
+    """What a look says that the scene has no setting for, by section."""
+    rest = {section: {k: v for k, v in (look.get(section, {}) if section else look).items() if k not in settings}
+            for section, settings in LOOK_SETTINGS.items()}
+    return {section: more for section, more in rest.items() if more}
+
+
+def look_rest_names(scene):
+    rest = json.loads(scene.prism.look_rest or "{}")
+    return [f"{section}.{k}" if section else k for section, more in rest.items() for k in more]
+
+
 def look_dict(scene):
     p = scene.prism
+    rest = json.loads(p.look_rest or "{}")
     sun = sun_of(scene)
     if sun:
         towards = (sun.matrix_world.to_3x3() @ Vector((0, 0, 1))).normalized()
         direction, color, intensity = M.rounded(M.point_to_game(towards)), M.color_to_game(sun.data.color), round(sun.data.energy, 4)
     else:
         direction, color, intensity = [0, 1, 0], [1, 1, 1], 0
-    view = {"far": round(p.far, 3), "drawDistance": round(p.draw_distance, 3)} if p.far != 100 or p.draw_distance != 40 else None
+    view = {"far": round(p.far, 3), "drawDistance": round(p.draw_distance, 3)} if p.far != 100 or p.draw_distance != 40 or "view" in rest else None
     out = {
         "surfaces": {m.name: surface_json(m) for m in used_materials()},
         "fog": {"start": round(p.fog_start, 4), "distance": round(p.fog_distance, 4), "lower": M.rounded(p.fog_lower, 4), "upper": M.rounded(p.fog_upper, 4),
@@ -367,7 +397,8 @@ def look_dict(scene):
         "softboxes": [{"direction": M.rounded(b.direction), "up": M.rounded(b.up), "size": M.rounded(b.size), "color": M.rounded(b.color), "softness": round(b.softness, 4)}
                       for b in p.softboxes],
         "bloom": {"intensity": round(p.bloom_intensity, 4), "threshold": round(p.bloom_threshold, 4)},
-        "reflections": {"traceScale": int(p.trace_scale), "roughSteps": round(p.rough_steps, 4), "maxDistance": round(p.max_distance, 4), "sparseBlur": round(p.sparse_blur, 4)},
+        "reflections": {"traceScale": int(p.trace_scale), "roughSteps": round(p.rough_steps, 4), "maxDistance": round(p.max_distance, 4),
+                        "sparseBlur": 1.0},  # read by builds before 24 December 2026 only, which want it
     }
     if view:
         out["view"] = view
@@ -388,6 +419,9 @@ def look_dict(scene):
         effects["shafts"] = {"density": round(p.shaft_density, 5), "falloff": round(p.shaft_falloff, 4), "base": round(p.shaft_base, 4), "reach": round(p.shaft_reach, 3),
                              "anisotropy": round(p.shaft_anisotropy, 3), "ambient": M.rounded(p.shaft_ambient, 4), "ambientShare": round(p.shaft_ambient_share, 4),
                              "noise": round(p.shaft_noise, 3), "noiseScale": round(p.shaft_noise_scale, 4)}
+        if p.shaft_local:
+            effects["shafts"]["region"] = {"center": M.rounded(p.shaft_center, 4), "radii": M.rounded(p.shaft_radii, 4),
+                                           "outsideDensity": round(p.shaft_outside, 4)}
     if effects:
         out["effects"] = effects
     if p.fog_glow_tightness > 0:
@@ -397,6 +431,8 @@ def look_dict(scene):
                               for l in p.camera_lamps]
     if any(abs(a - b) > 1e-6 for a, b in zip(p.glow, (1, 1, 1, 0.2))):
         out["glow"] = M.rounded(p.glow, 4)
+    for section, more in rest.items():
+        (out[section] if section else out).update(more)
     return out
 
 
